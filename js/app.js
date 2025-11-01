@@ -1,4 +1,4 @@
-
+// ===== Configurações / Destinatários =====
 const BG_IMAGES = [
   'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1920&q=80',
   'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1920&q=80',
@@ -10,9 +10,12 @@ const BG_IMAGES = [
 ];
 
 const WEB3FORMS_ACCESS_KEY = '48c7b0de-05bc-4228-98f1-1d2ebc6e2b44';
-const FORMSUBMIT_EMAIL = 'assessortecnico@lumnis.com.br';
+const FORMSUBMIT_EMAIL = 'assessortecnico@lumnis.com.br'; // precisa estar confirmado no FormSubmit
+const CC_LIST = ['wilkerfreelancer@gmail.com']; // ex.: ['outra.pessoa@empresa.com.br']
+const BCC_LIST = []; // ex.: ['auditoria@empresa.com.br']
 const WHATSAPP_NUMBER = '5511961803550';
 
+// ===== Map legível de classificação =====
 function levelLabel(code){
   const map = {
     ceo_ready: 'CEO Ready',
@@ -23,6 +26,7 @@ function levelLabel(code){
   return map[code] || code || '';
 }
 
+// ===== Perguntas =====
 const QUESTIONS = {
   p4_cargo: {
     question: 'Qual sua função na empresa?',
@@ -67,12 +71,14 @@ const QUESTIONS = {
   },
 };
 
+// ===== Estado =====
 const state = { step:1, form: {
   nome:'', email:'', telefone:'', empresa:'', cnpj:'', local:'', consentimento_lgpd:false,
   p4_cargo:null, p1_tipo:null, p2_garantia:null, p3_ticket:null, p5_prazo:null,
   utm_source:'', utm_medium:'', utm_campaign:''
 }, errors:{}, result:null };
 
+// ===== Helpers DOM =====
 function $(q){ return document.querySelector(q); }
 function el(html){ const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; }
 
@@ -100,14 +106,8 @@ document.addEventListener('mousemove', (e)=>{
   img.style.transform = `translate(${cx*6}px, ${cy*4}px) scale(1.02)`;
 });
 
-function getTotalSteps(){
-  const f = state.form;
-  let computed;
-  if (f.p1_tipo === 'B') computed = 3;
-  else if (f.p2_garantia === 'B') computed = 4;
-  else computed = 7;
-  return Math.max(computed, state.step);
-}
+// ===== Fluxo / UI =====
+function getTotalSteps(){ return 6; }
 
 function updProgress(){
   $('#etapaAtual').textContent = state.step;
@@ -150,9 +150,12 @@ function inputField({label,type='text',id,placeholder,required=false,error=null}
   `);
 }
 
+// ===== Validações =====
 function validateEmail(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
 function validatePhone(v){ const d = String(v||'').replace(/\D/g,''); return d.length>=10 && d.length<=11; }
+function validateCNPJ(v){ const d = String(v||'').replace(/\D/g,''); return d.length===14; }
 
+// ===== Classificação =====
 function classifyLead(){
   const { p1_tipo, p2_garantia, p3_ticket, p4_cargo, p5_prazo } = state.form;
   if (p1_tipo === 'B') return { classificacao:'desalinhado', prioridade:'nenhuma' };
@@ -169,20 +172,35 @@ function classifyLead(){
   return { classificacao:'desalinhado', prioridade:'nenhuma' };
 }
 
+// ===== Utilitário para rótulos legíveis =====
+function qLabel(qkey, value){
+  const q = QUESTIONS[qkey];
+  if(!q) return value || '';
+  const opt = (q.options || []).find(o => o.value === value);
+  return opt ? opt.label : (value || '');
+}
+
+// ===== Envio via Web3Forms (fallback) =====
 async function sendWithWeb3Forms(lead){
   const res = await fetch('https://api.web3forms.com/submit', {
     method:'POST',
     headers:{'Content-Type':'application/json','Accept':'application/json'},
     body: JSON.stringify({
       access_key: WEB3FORMS_ACCESS_KEY,
-      subject: 'Novo Lead CTGD',
+      subject: 'Novo Lead CTG',
       from_name: lead.nome || 'Lead',
       from_email: lead.email || 'no-reply@web3forms.com',
       nome: lead.nome || '',
       telefone: lead.telefone || '',
       email: lead.email || '',
-      nivel: levelLabel(lead.classificacao),
       empresa: lead.empresa || '',
+      cnpj: lead.cnpj || '',
+      nivel: levelLabel(lead.classificacao),
+      cargo:    qLabel('p4_cargo',    lead.p4_cargo),
+      tipo:     qLabel('p1_tipo',     lead.p1_tipo),
+      garantia: qLabel('p2_garantia', lead.p2_garantia),
+      ticket:   qLabel('p3_ticket',   lead.p3_ticket),
+      prazo:    qLabel('p5_prazo',    lead.p5_prazo),
       criado_em: lead.created_at || '',
       botcheck: ''
     })
@@ -194,38 +212,60 @@ async function sendWithWeb3Forms(lead){
   return { ok:false, error: err };
 }
 
+// ===== Envio via FormSubmit (com _cc/_bcc) =====
 async function sendWithFormSubmit(lead){
   const formData = new FormData();
-  formData.append('nome', lead.nome||'');
-  formData.append('telefone', lead.telefone||'');
-  formData.append('email', lead.email||'');
-  formData.append('nivel', levelLabel(lead.classificacao));
-  formData.append('empresa', lead.empresa||'');
-  formData.append('criado_em', lead.created_at||'');
-  formData.append('_subject', 'Novo Lead CTGD');
+
+  // Campos básicos
+  formData.append('nome',     lead.nome || '');
+  formData.append('telefone', lead.telefone || '');
+  formData.append('email',    lead.email || '');
+  formData.append('empresa',  lead.empresa || '');
+  formData.append('cnpj',     lead.cnpj || '');
+
+  // Classificação + perguntas formatadas
+  formData.append('nivel',    levelLabel(lead.classificacao) || '');
+  formData.append('cargo',      qLabel('p4_cargo',   lead.p4_cargo)   || '');
+  formData.append('tipo',       qLabel('p1_tipo',    lead.p1_tipo)    || '');
+  formData.append('garantia',   qLabel('p2_garantia',lead.p2_garantia)|| '');
+  formData.append('ticket',     qLabel('p3_ticket',  lead.p3_ticket)  || '');
+  formData.append('prazo',      qLabel('p5_prazo',   lead.p5_prazo)   || '');
+
+  // Metadados / opções
+  formData.append('criado_em',  lead.created_at || '');
+  formData.append('_subject',  'Novo Lead CTGD');
   formData.append('_template', 'table');
-  formData.append('_captcha', 'false');
-  formData.append('_origin', location.href);
-  formData.append('_honey', '');
+  formData.append('_captcha',  'false');
+  formData.append('_origin',   location.href);
+  formData.append('_honey',    '');
+
+  // CC / BCC (opcionais)
+  if (CC_LIST && CC_LIST.length)  formData.append('_cc',  CC_LIST.join(','));
+  if (BCC_LIST && BCC_LIST.length) formData.append('_bcc', BCC_LIST.join(','));
 
   const url = `https://formsubmit.co/ajax/${encodeURIComponent(FORMSUBMIT_EMAIL)}`;
   const res = await fetch(url, { method:'POST', body: formData, headers: { 'Accept': 'application/json' } });
+
   let data = null; try { data = await res.json(); } catch(e){}
   console.log('[FormSubmit]', res.status, data);
-  if(res.ok && data && (data.success===true)) return { ok:true };
-  const err = (data && (data.message||data.error)) || ('status '+res.status);
+  if (res.ok && data && (data.success === true)) return { ok:true };
+  const err = (data && (data.message || data.error)) || ('status ' + res.status);
   return { ok:false, error: err };
 }
 
+// ===== Orquestrador de envio: testa FormSubmit e cai no Web3Forms se falhar =====
 async function sendEmailServer(lead){
-  const r = await sendWithWeb3Forms(lead);
-  if(r.ok) return r;
-  console.warn('Web3Forms falhou:', r.error);
   const fr = await sendWithFormSubmit(lead);
-  if(fr.ok) return fr;
-  throw new Error(fr.error || 'Falha no envio');
+  if (fr.ok) return fr;
+
+  console.warn('FormSubmit falhou:', fr.error);
+  const wr = await sendWithWeb3Forms(lead);
+  if (wr.ok) return wr;
+
+  throw new Error(wr.error || 'Falha no envio');
 }
 
+// ===== Tela de resultado =====
 function resultScreen(type, nome){
   const first = (nome||'').split(' ')[0];
   const titles = {
@@ -261,6 +301,7 @@ function persistLocal(lead){
   localStorage.setItem('leads', JSON.stringify(list));
 }
 
+// ===== Render =====
 function render(){
   setBackground();
   updProgress();
@@ -300,7 +341,7 @@ function render(){
       const f_email = inputField({label:'E-mail corporativo', type:'email', id:'f_email', placeholder:'joao@empresa.com.br', required:true, error: state.errors.email});
       const f_tel = inputField({label:'Telefone / WhatsApp', id:'f_tel', placeholder:'(11) 99999-9999', required:true, error: state.errors.telefone});
       const f_emp = inputField({label:'Empresa', id:'f_emp', placeholder:'Nome da empresa', required:true, error: state.errors.empresa});
-      const f_cnpj = inputField({label:'CNPJ (opcional)', id:'f_cnpj', placeholder:'00.000.000/0000-00'});
+      const f_cnpj = inputField({label:'CNPJ', id:'f_cnpj', placeholder:'00.000.000/0000-00', required:true, error: state.errors.cnpj});
       const f_loc = inputField({label:'Localização (opcional)', id:'f_loc', placeholder:'Cidade/Estado'});
       [f_nome,f_email,f_tel,f_emp,f_cnpj,f_loc].forEach(x=>grid.appendChild(x));
       c.appendChild(wrap);
@@ -389,6 +430,7 @@ function render(){
   }, 120);
 }
 
+// ===== Próximo / Voltar =====
 async function next(){
   if(state.step===1){
     const e = {};
@@ -397,26 +439,27 @@ async function next(){
     if(!state.form.telefone.trim()) e.telefone='Telefone obrigatório';
     else if(!validatePhone(state.form.telefone)) e.telefone='Telefone inválido';
     if(!state.form.empresa.trim()) e.empresa='Empresa obrigatória';
+    if(!state.form.cnpj.trim() || !validateCNPJ(state.form.cnpj)) e.cnpj='CNPJ obrigatório (14 dígitos)';
     if(!state.form.consentimento_lgpd) e.lgpd='Necessário aceitar os termos';
     state.errors = e;
     if(Object.keys(e).length){ render(); return; }
   }
 
-  if(state.step>=3){
-    if(state.form.p1_tipo==='B'){
-      state.result = { type: 'desalinhado' }; render(); return;
-    }
-    if(state.step>=4 && state.form.p2_garantia==='B'){
-      state.result = { type: 'desalinhado' }; render(); return;
-    }
+  // Avança etapas até a última
+  if(state.step < getTotalSteps()){ state.step++; render(); return; }
+
+  // Final: SEMPRE envia (mesmo desalinhado)
+  let classificacao = 'desalinhado';
+  let prioridade = 'nenhuma';
+  if(!(state.form.p1_tipo==='B' || state.form.p2_garantia==='B')){
+    const r = classifyLead();
+    classificacao = r.classificacao;
+    prioridade = r.prioridade;
   }
 
-  if(state.step < 6){ state.step++; render(); return; }
-
-  const { classificacao, prioridade } = classifyLead();
   const payload = { ...state.form, classificacao, prioridade, created_at: new Date().toISOString() };
-
   persistLocal(payload);
+
   try{
     const resp = await sendEmailServer(payload);
     console.log('Envio OK', resp);
@@ -435,20 +478,21 @@ async function next(){
 
 function back(){ if(state.step>1){ state.step--; render(); } }
 
+// ===== Init =====
 function init(){
   const p = new URLSearchParams(location.search);
   state.form.utm_source = p.get('utm_source') || '';
   state.form.utm_medium = p.get('utm_medium') || '';
   state.form.utm_campaign = p.get('utm_campaign') || '';
 
-  $('#btnNext').addEventListener('click', next);
-  $('#btnBack').addEventListener('click', back);
-  $('#year').textContent = new Date().getFullYear();
+  document.getElementById('btnNext').addEventListener('click', next);
+  document.getElementById('btnBack').addEventListener('click', back);
+  document.getElementById('year').textContent = new Date().getFullYear();
   render();
 }
-
 document.addEventListener('DOMContentLoaded', init);
 
+// ===== Confetti =====
 function confetti(){
   const canvas = document.getElementById('confetti');
   const ctx = canvas.getContext('2d');
